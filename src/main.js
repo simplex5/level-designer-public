@@ -6,6 +6,7 @@ import { CSM } from 'three/addons/csm/CSM.js';
 import { readLevel } from './level.js';
 import { buildShape, stripPieces, windowPanes, paneGeometry } from './shapes.js';
 import { createViews } from './views.js';
+import { createMarks } from './marks.js';
 import { VIEW, levelBox, frame, clipRange, gridStep } from './framing.js';
 
 const $ = (id) => document.getElementById(id);
@@ -254,6 +255,7 @@ function place(o, token) {
     g.add(content());
     fitClip();
     if (state.selected === o.id) select(o.id);
+    marks.refresh();
     redrawAll();
   };
   state.pending++;
@@ -363,6 +365,7 @@ function show(level) {
   controls.maxDistance = frame(state.box, Math.min(1, camera.aspect)).distance * 3;
   $('size').textContent = `${fmt(width)} × ${fmt(depth)} m, ${fmt(height)} m high`;
   select(state.selected);
+  marks.refresh();
   redrawAll();
 }
 
@@ -427,6 +430,7 @@ async function load(name) {
   show(level);
   if (other) { resetView(); history.replaceState(null, '', `#${encodeURIComponent(name)}`); }
   $('level').value = name;
+  marks.load(name);
 }
 
 async function listLevels() {
@@ -468,20 +472,47 @@ function select(id) {
   redrawAll();
 }
 
-let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY] : null; }, true);
-canvas.addEventListener('pointerup', (e) => {
-  const from = down;
-  down = null;
-  if (!from || e.button !== 0 || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 5) return;
+/** What is under the pointer. Only the ray when that is enough. */
+function aim(e, rayOnly = false) {
   const r = canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
+  const out = { ray: ray.ray, object: null, point: null, up: false };
+  if (rayOnly) return out;
   for (const hit of ray.intersectObjects([...state.objects.values()], true)) {
     let n = hit.object;
     while (n && !n.userData.object) n = n.parent;
-    if (n) { select(n.userData.object.id); return; }
+    if (!n) continue;
+    out.object = n.userData.object.id;
+    out.point = hit.point.clone();
+    out.up = !!hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.7;
+    break;
   }
-  select(null);
+  return out;
+}
+const marks = createMarks({
+  scene, camera, controls, canvas, aim, changed: redrawAll,
+  bounds: () => state.level.bounds, node: (id) => state.objects.get(id), boxOf: (n) => meshBox(n),
+  ui: {
+    layer: $('bubbles'), hint: $('hint'), problem: $('notes-problem'),
+    buttons: { area: $('draw-area'), box: $('box-area'), note: $('add-note'), show: $('notes-toggle'), done: $('notes-done') },
+  },
+});
+$('info-note').addEventListener('click', () => marks.noteObject(state.selected));
+
+let down = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (marks.tool && state.level) { down = null; marks.down(e); return; }
+  down = e.isPrimary && e.button === 0 ? [e.clientX, e.clientY] : null;
+}, true);
+canvas.addEventListener('pointermove', (e) => { if (marks.tool) marks.move(e); }, true);
+canvas.addEventListener('pointerup', (e) => {
+  if (marks.tool && state.level) { marks.up(e); return; }
+  const from = down;
+  down = null;
+  if (!from || e.button !== 0 || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 5) return;
+  const at = aim(e);
+  select(at.object);
+  if (!at.object) marks.tap(at);
 }, true);
 
 // ---- page --------------------------------------------------------------------------------------------------
@@ -489,9 +520,12 @@ $('level').addEventListener('change', (e) => { load(e.target.value); e.target.bl
 $('viewpoint').addEventListener('change', (e) => { goTo(e.target.value); e.target.value = ''; e.target.blur(); });
 $('reset').addEventListener('click', resetView);
 window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT') return;
+  if (e.ctrlKey || e.metaKey || e.altKey || ['SELECT', 'TEXTAREA', 'INPUT'].includes(e.target.tagName)) return;
   if (e.key.toLowerCase() === 'r') resetView();
-  if (e.key === 'Escape') select(null);
+  if (e.key !== 'Escape') return;
+  if (marks.tool) marks.cancel();
+  else if (marks.bubbles.open !== null) marks.bubbles.shut();
+  else select(null);
 });
 
 function resize() {
@@ -535,7 +569,7 @@ const views = createViews({
     side: { button: $('side-toggle'), panel: $('side-panel'), canvas: $('side-canvas'), select: $('side-from') },
   },
   source: canvas, pixelRatio: () => renderer.getPixelRatio(), render: renderFlat,
-  boxes: () => ({ box: state.clipBox, bounds: state.box }), changed: redrawAll,
+  boxes: () => ({ box: state.clipBox, bounds: state.box }), labels: () => marks.labels(), changed: redrawAll,
 });
 
 function draw() {
@@ -561,6 +595,7 @@ function draw() {
   gridUniforms.uStep.value = step;
   $('grid').textContent = `grid: thin lines ${fmt(step)} m, dark lines ${fmt(step * 10)} m`;
   renderer.render(scene, camera);
+  marks.layout();
   state.draws++;
 }
 function tick() {
@@ -581,6 +616,7 @@ function listen() {
     if (m.reload) { location.reload(); return; }
     if (!state.name) { start(); return; }
     if (m.catalogue || m.level === state.name) load(state.name);
+    if (m.notes && m.notes === state.name) marks.load(state.name);
     if (m.level) listLevels();
   };
 }
@@ -598,4 +634,4 @@ listen();
 start();
 requestAnimationFrame(tick);
 // For the agent's own checks.
-window.__level = { THREE, scene, camera, controls, renderer, csm, state, load, resetView, goTo, select, redraw, views };
+window.__level = { THREE, scene, camera, controls, renderer, csm, state, load, resetView, goTo, select, redraw, views, marks };

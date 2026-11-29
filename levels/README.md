@@ -24,3 +24,10 @@ lowest point), `rotation` (degrees around up, or `[x, y, z]`), and exactly one o
   Roads, kerbs, barriers, cables.
 
 An asset that is missing, loading or failed shows as a labelled box of its size.
+
+## Notes
+
+Notes are not in the level file: `notes/<level>.json` holds `next` (the next number) and `notes`, each with `number`, `kind`,
+its place, `comments` (`by`: `user` is the person at the page; `at`; `text`) and `done` when done. The place is
+`points` (`[x, z]`) and `y` for an `area`, `object` (id) and the `position` where it was noted for an `object`, `position`
+for a `spot`. Answer with `npm run notes`, not by hand.

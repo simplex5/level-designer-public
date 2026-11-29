@@ -100,7 +100,7 @@ function rulers(g, look, l) {
  * panels: { top: {button, panel, canvas}, side: {button, panel, canvas, select} }
  * render(camera, w, h, step) draws the scene flat into the lower left w x h pixels of the main canvas.
  */
-export function createViews({ panels, source, pixelRatio, render, boxes, changed }) {
+export function createViews({ panels, source, pixelRatio, render, boxes, labels, changed }) {
   const camera = new THREE.OrthographicCamera();
   const remember = (key, value) => { try { localStorage.setItem(`views.${key}`, value); } catch { /* private window */ } };
   const recall = (key) => { try { return localStorage.getItem(`views.${key}`); } catch { return null; } };
@@ -155,6 +155,23 @@ export function createViews({ panels, source, pixelRatio, render, boxes, changed
     if (look !== 'top') { // the ground is seen edge on: draw it
       g.fillStyle = '#3c464e';
       g.fillRect(PAD.left, Math.round(PAD.top + l.toY(0)) - 1, w, 2);
+    }
+    if (look === 'top') { // the numbers of notes
+      g.save();
+      g.translate(PAD.left, PAD.top);
+      g.font = BOLD;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      for (const { text, x, z, done } of labels()) {
+        const half = g.measureText(text).width / 2 + 5;
+        g.fillStyle = done ? '#66757f' : '#d6187c';
+        g.beginPath();
+        g.roundRect(l.toX(x) - half, l.toY(z) - 8, half * 2, 16, 8);
+        g.fill();
+        g.fillStyle = '#fff';
+        g.fillText(text, l.toX(x), l.toY(z) + 0.5);
+      }
+      g.restore();
     }
     rulers(g, look, l);
   }

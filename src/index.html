@@ -9,18 +9,26 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #bcd3e0; font: 14px/1.45 system-ui, sans-serif; color: #1c2227; }
   #stage { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
   .panel { position: fixed; background: rgba(255,255,255,.92); border-radius: 8px; padding: 8px 12px; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
-  #bar { left: 12px; top: 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: calc(100vw - 160px); box-sizing: border-box; }
+  #left { position: fixed; left: 12px; top: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100vw - 160px); pointer-events: none; z-index: 2; }
+  #left > * { pointer-events: auto; }
+  #left > .panel { position: static; box-sizing: border-box; max-width: 100%; }
+  #bar, #tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  #tools { gap: 8px; padding: 6px 8px; }
+  #tools button { font: inherit; padding: 4px 10px; border: 1px solid #b9c2c9; border-radius: 6px; background: #fff; cursor: pointer; }
+  #tools button:hover { background: #eef2f4; }
+  #tools button[aria-pressed="true"] { background: #2b5d7d; border-color: #2b5d7d; color: #fff; }
+  #hint { background: #fff8dc; }
   #bar select, #bar button { font: inherit; padding: 3px 8px; }
   #size { font-weight: 600; }
   #link:empty { display: none; }
   #link { color: #a3261b; }
-  #problem { left: 12px; top: 68px; max-width: min(760px, calc(100vw - 52px)); background: #fff0ee; border-left: 4px solid #c0392b; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #problem, #notes-problem { background: #fff0ee; border-left: 4px solid #c0392b; white-space: pre-wrap; overflow-wrap: anywhere; }
   #info { right: 12px; bottom: 12px; min-width: 240px; max-width: calc(100vw - 48px); }
   #info h2 { margin: 0 0 4px; font-size: 16px; }
   #info dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
   #info dt { color: #5b6670; }
   #info dd { margin: 0; user-select: text; overflow-wrap: anywhere; }
-  #views { position: fixed; right: 12px; top: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+  #views { position: fixed; z-index: 2; right: 12px; top: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
   #views > * { pointer-events: auto; }
   #views .panel { position: static; padding: 6px; }
   #views canvas { display: block; }
@@ -29,13 +37,38 @@
   #views button[aria-pressed="true"] { background: #2b5d7d; color: #fff; }
   #views label { display: block; padding: 2px 4px 0; }
   #views select { font: inherit; }
-  #info { z-index: 1; }
+  #info, #help { z-index: 2; }
+  #info button { font: inherit; margin-top: 8px; padding: 3px 10px; cursor: pointer; }
+  #bubbles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .bubble { position: absolute; left: 0; top: 0; z-index: 1; }
+  .bubble.open { z-index: 4; }
+  .chip { position: absolute; transform: translate(-50%, calc(-100% - 9px)); white-space: nowrap; pointer-events: auto; cursor: pointer; font: 13px/1.3 system-ui, sans-serif; color: #1c2227; background: #fff; border: 2px solid #d6187c; border-radius: 12px; padding: 2px 9px; box-shadow: 0 1px 5px rgba(0,0,0,.3); }
+  .chip b { color: #d6187c; }
+  .chip::after { content: ""; position: absolute; left: 50%; bottom: -7px; margin-left: -6px; border: solid transparent; border-width: 6px 6px 0; border-top-color: #d6187c; }
+  .chip:hover { z-index: 1; background: #fdeaf4; }
+  .done .chip { border-color: #66757f; opacity: .8; }
+  .done .chip b { color: #66757f; }
+  .done .chip::after { border-top-color: #66757f; }
+  .bubble .card { position: absolute; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); pointer-events: auto; border-top: 4px solid #d6187c; background: #fff; }
+  .bubble.done .card { border-top-color: #66757f; }
+  .card h2 { margin: 0 22px 4px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .card .shut { position: absolute; right: 6px; top: 4px; border: 0; background: none; font: 20px/1 system-ui, sans-serif; cursor: pointer; }
+  .talk { max-height: min(220px, 30vh); overflow-y: auto; }
+  .talk p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .card textarea { box-sizing: border-box; width: 100%; margin-top: 6px; font: inherit; resize: vertical; }
+  .card .status { margin: 2px 0; color: #a3261b; overflow-wrap: anywhere; }
+  .card .status:empty { display: none; }
+  .card .saved { margin: 4px 0; padding: 4px 8px; border-radius: 6px; background: #fff8dc; font-size: 13px; }
+  .card .row { display: flex; gap: 8px; margin-top: 4px; }
+  .card .row button { font: inherit; padding: 3px 10px; cursor: pointer; }
   #help { left: 12px; bottom: 12px; color: #3c464e; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <canvas id="stage"></canvas>
+<div id="bubbles"></div>
+<div id="left">
 <div id="bar" class="panel">
   <label>Level <select id="level"></select></label>
   <span id="size"></span>
@@ -44,7 +77,17 @@
   <button id="reset" title="Key: R">Reset view</button>
   <span id="link"></span>
 </div>
+<div id="tools" class="panel">
+  <button id="draw-area" type="button" aria-pressed="false" title="Draw around a place and write a note on it">Draw area</button>
+  <button id="box-area" type="button" aria-pressed="false" title="Drag a box over a place and write a note on it">Box area</button>
+  <button id="add-note" type="button" aria-pressed="false" title="Write a note on an object or a spot">Add note</button>
+  <button id="notes-toggle" type="button" aria-pressed="true" title="Show or hide all notes">Notes (0)</button>
+  <button id="notes-done" type="button" hidden>Show done (0)</button>
+</div>
+<div id="hint" class="panel" hidden></div>
 <div id="problem" class="panel" hidden></div>
+<div id="notes-problem" class="panel" hidden></div>
+</div>
 <div id="views">
   <button id="top-toggle" aria-pressed="false">Top view</button>
   <div id="top-panel" class="panel" hidden><canvas id="top-canvas"></canvas></div>
@@ -61,6 +104,7 @@
   <h2 id="info-label"></h2>
   <dl><dt>id</dt><dd id="info-id"></dd><dt>what</dt><dd id="info-what"></dd>
   <dt>size</dt><dd id="info-size"></dd><dt>position</dt><dd id="info-pos"></dd></dl>
+  <button id="info-note" type="button">Add note</button>
 </div>
 <div id="help" class="panel">Left drag: turn · Right drag: move · Wheel: zoom · Click: point at an object · R: reset</div>
 <script src="/app.js"></script>

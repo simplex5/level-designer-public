@@ -1,17 +1,20 @@
-// npm start: serves the page on 127.0.0.1 only, tells it when a level file is saved, and opens it.
+// npm start: serves the page on 127.0.0.1 only, tells it when a level file is saved, saves its notes, and opens it.
 import http from 'node:http';
 import { createReadStream, watch, existsSync, mkdirSync, statSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { BrokenNotes, changeNotes, levelNames, notesText } from './notes-file.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT ?? 4310);
 const PAGE = `http://127.0.0.1:${PORT}/`;
 const LEVELS = path.join(ROOT, 'levels');
 const ASSETS = path.join(ROOT, 'assets');
+const NOTES = path.join(ROOT, 'notes');
+const HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
 
 const pages = new Set();
 const send = (m) => { for (const r of pages) r.write(`data: ${JSON.stringify(m)}\n\n`); };
@@ -23,16 +26,46 @@ function file(res, full) {
   res.writeHead(200, { 'content-type': TYPES[path.extname(full)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
   createReadStream(full).on('error', () => res.destroy()).pipe(res);
 }
-function json(res, body) {
-  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
+function json(res, body, status = 200) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(body);
 }
 const inside = (base, rel) => { const f = path.resolve(base, rel); return f.startsWith(base + path.sep) ? f : null; };
 
+// Saving a note is the only thing the page may change. A page of another site open in the same browser could send that
+// too, so it must come from this page (Origin) and be JSON, which another site cannot send without asking first.
+const MOST = 64 * 1024;
+async function saveNote(req, res, name) {
+  const refuse = (status, error, more) => json(res, JSON.stringify({ error, ...more }), status);
+  if (!HOSTS.some((h) => req.headers.origin === `http://${h}`)) { refuse(403, 'only this page can save notes'); return; }
+  if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) { refuse(415, 'a note must be JSON'); return; }
+  if (!levelNames(ROOT).includes(name)) { refuse(404, 'there is no such level'); return; }
+  const parts = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > MOST) {
+      res.setHeader('connection', 'close');
+      refuse(413, 'the note is too long');
+      return;
+    }
+    parts.push(part);
+  }
+  let change;
+  try { change = JSON.parse(Buffer.concat(parts).toString()); } catch { refuse(400, 'the note is not JSON'); return; }
+  try {
+    json(res, JSON.stringify(await changeNotes(ROOT, name, change, 'user')));
+  } catch (e) {
+    if (e instanceof BrokenNotes) refuse(409, e.message, { errors: e.errors });
+    else if (e.code) { console.error(e); refuse(500, `the note could not be saved: ${e.code}`); } else refuse(400, e.message);
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
-    if (![`127.0.0.1:${PORT}`, `localhost:${PORT}`].includes(req.headers.host)) { res.writeHead(403).end(); return; }
-    if (req.method !== 'GET') { res.writeHead(405).end(); return; }
+    if (!HOSTS.includes(req.headers.host)) { res.writeHead(403).end(); return; }
     const p = decodeURIComponent(new URL(req.url, PAGE).pathname);
+    if (req.method === 'POST' && p.startsWith('/notes/')) { await saveNote(req, res, p.slice(7)); return; }
+    if (req.method !== 'GET') { res.writeHead(405).end(); return; }
     if (p === '/') file(res, path.join(ROOT, 'src', 'index.html'));
     else if (p === '/app.js') file(res, path.join(ROOT, 'dist', 'app.js'));
     else if (p === '/events') {
@@ -41,8 +74,10 @@ const server = http.createServer(async (req, res) => {
       pages.add(res);
       req.on('close', () => pages.delete(res));
     } else if (p === '/levels') {
-      const names = (await readdir(LEVELS)).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
-      json(res, JSON.stringify(names));
+      json(res, JSON.stringify(levelNames(ROOT)));
+    } else if (p.startsWith('/notes/') && p.endsWith('.json')) {
+      const name = p.slice(7, -5);
+      if (levelNames(ROOT).includes(name)) json(res, await notesText(ROOT, name)); else missing(res);
     } else if (p.startsWith('/levels/') && p.endsWith('.json')) {
       // Whole file at once: a save can land in the middle of a stream.
       const f = inside(LEVELS, p.slice(8));
@@ -62,6 +97,7 @@ const timers = new Map();
 const soon = (key, fn) => { clearTimeout(timers.get(key)); timers.set(key, setTimeout(fn, 40)); };
 function watchFiles() {
   watch(LEVELS, (_, f) => { if (f?.endsWith('.json')) soon(f, () => send({ level: f.slice(0, -5) })); });
+  watch(NOTES, (_, f) => { if (f?.endsWith('.json')) soon(`notes/${f}`, () => send({ notes: f.slice(0, -5) })); });
   watch(ASSETS, (_, f) => { if (f === 'catalogue.json') soon(f, () => send({ catalogue: true })); });
   watch(path.join(ROOT, 'src'), (_, f) => { if (f === 'index.html') soon(f, () => send({ reload: true })); });
 }
@@ -81,6 +117,7 @@ server.on('error', (e) => {
 server.listen(PORT, '127.0.0.1', async () => {
   mkdirSync(LEVELS, { recursive: true });
   mkdirSync(ASSETS, { recursive: true });
+  mkdirSync(NOTES, { recursive: true });
   let first = true;
   const ctx = await esbuild.context({
     entryPoints: [path.join(ROOT, 'src', 'main.js')], bundle: true, format: 'iife', target: 'es2022',
@@ -95,5 +132,7 @@ server.listen(PORT, '127.0.0.1', async () => {
   await ctx.watch();
   watchFiles();
   console.log(`Level Designer: ${PAGE}  (Ctrl+C stops it)`);
+  console.log('Notes on the page are saved, but they do not wake an agent. Agents: tell the person to say "read my notes on <level>"');
+  console.log('in the chat, or to ask you to wait for notes (npm run notes -- wait <level>). See README.md, "Notes".');
   openPage();
 });

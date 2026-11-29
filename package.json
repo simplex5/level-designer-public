@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "check": "node tools/check.mjs",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "notes": "node tools/notes.mjs"
   },
   "dependencies": {
     "esbuild": "0.24.0",
