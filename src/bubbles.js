@@ -143,6 +143,8 @@ export function createBubbles({ layer, send, opened }) {
       bubble(NEW).title.textContent = title;
       show(NEW);
     },
+    /** Another title for the note being written. */
+    retitle(title) { if (all.has(NEW)) all.get(NEW).title.textContent = title; },
     clear() { for (const b of [...all.values()]) drop(b); },
     /** place(key) -> where it points in window pixels [x, y], or null when that is behind the camera or hidden. */
     layout(place) {

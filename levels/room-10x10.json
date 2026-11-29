@@ -4,10 +4,10 @@
   "ground": {"color": "#a8a293"},
   "objects": [
     {"id": "wall-north", "label": "North wall", "shape": "wall", "position": [0, 0, -4.8], "size": [9.8, 3, 0.2], "openings": [{"at": 1, "width": 1.6, "height": 1.2, "sill": 1}]},
-    {"id": "wall-west", "label": "West wall", "shape": "wall", "position": [-4.8, 0, 0], "size": [9.4, 3, 0.2], "rotation": 90, "openings": [{"at": 5, "width": 1.2, "height": 2.1}]},
+    {"id": "wall-west", "label": "West wall", "shape": "wall", "position": [-4.8, 0, 0], "size": [9.4, 3, 0.2], "rotation": 90, "openings": [{"at": 4.715, "width": 1.77, "height": 2.4}]},
     {"id": "rack-1", "label": "Storage rack", "asset": "sm_rack_long_empty_a01_01", "position": [1.5, 0, -3.6]},
-    {"id": "door-1", "label": "Interior door", "asset": "interior_door", "position": [-1.6, 0, 1.2], "rotation": 20},
-    {"id": "lamp-1", "label": "Street light", "asset": "urbanverse_street_light_de3212de", "position": [3.6, 0, 2.6]},
+    {"id": "door-1", "label": "Interior door", "asset": "interior_door", "position": [-4.44, 0, -0.9], "rotation": -90},
+    {"id": "lamp-1", "label": "Street light", "asset": "urbanverse_street_light_de3212de", "position": [3.6, 0, 2.6], "color": "#4a4a4a"},
     {"id": "missing-1", "label": "Workbench", "asset": "not_downloaded_bench", "position": [0.8, 0, 3.4], "size": [1.8, 0.9, 0.7]},
     {"id": "stairs-1", "label": "Stairs", "shape": "stairs", "position": [-3.6, 0, -2.8], "size": [1.2, 1.8, 2.4], "color": "#b98f63"},
     {"id": "column-1", "label": "Column", "shape": "column", "position": [3.8, 0, -0.6], "size": [0.5, 3, 0.5]}

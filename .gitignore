@@ -3,5 +3,6 @@ database/
 node_modules/
 dist/
 assets/cache/
+notes/
 .DS_Store
 __pycache__/

@@ -3,17 +3,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSM } from 'three/addons/csm/CSM.js';
-import { readLevel } from './level.js';
+import { readLevel, baseOf, floorHeights, floorIds, floorOf, floorsOf, floorGone, noteFloors, noteHeight, floorsName } from './level.js';
 import { buildShape, stripPieces, windowPanes, paneGeometry } from './shapes.js';
+import { groundGeometry, heightAt } from './ground.js';
 import { createViews } from './views.js';
 import { createMarks } from './marks.js';
+import { createFloorPanel } from './floor-panel.js';
+import { mark } from './floors.js';
 import { VIEW, levelBox, frame, clipRange, gridStep } from './framing.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => String(Math.round(n * 100) / 100);
 const canvas = $('stage');
 // The far side of a 2 km level and a door handle share one depth range: hence the logarithmic buffer.
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, stencil: true });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -63,7 +66,10 @@ const world = new THREE.Group();
 scene.add(world);
 const state = {
   name: null, level: null, box: null, clipBox: null, objects: new Map(), selected: null, catalogue: {},
-  load: 0, built: 0, pending: 0, draws: 0,
+  load: 0, built: 0, pending: 0, draws: 0, ground: null,
+  mark: null, // of the text of the level on the page
+  old: false, // npm start is from before this page: it changes floors in another way, or does not say what can be undone
+  floors: null, floorIds: null, focus: 0, // where floors start (last: the top one's end), their ids, the one in focus (from 1; 0 for all)
 };
 let dirty = true;
 const redraw = () => { dirty = true; };
@@ -75,43 +81,70 @@ controls.addEventListener('change', redraw);
 // up to the level that loses the far shadows. cameraNear 0 makes both agree.
 const shadowFar = { value: 1 };
 // Night: every shape with a "glow" above 0 lights its surroundings. All of them are painted into one map of the level
-// seen from above, so a street of lamps costs one texture read and not one light each.
-const lampUniforms = { uLamps: { value: null }, uLampArea: { value: new THREE.Vector2(1, 1) }, uLampOn: { value: 0 } };
-function paintLamps(level) {
-  lampUniforms.uLamps.value?.dispose();
-  const lamps = level.light === 'night' ? (level.objects ?? []).filter((o) => o.shape && o.glow > 0) : [];
-  const { width, depth } = level.bounds, cell = Math.max(0.25, Math.max(width, depth) / 2048);
-  const w = lamps.length ? Math.max(1, Math.ceil(width / cell)) : 1, h = lamps.length ? Math.max(1, Math.ceil(depth / cell)) : 1;
-  const sum = new Float32Array(w * h * 3), c = new THREE.Color();
-  for (const o of lamps) {
-    const r = o.glow, x = o.position[0] + width / 2, z = o.position[2] + depth / 2;
-    c.set(o.color ?? '#ffd6a0');
-    for (let j = Math.max(0, Math.floor(((z - r) / depth) * h)); j < Math.min(h, ((z + r) / depth) * h); j++) {
-      for (let i = Math.max(0, Math.floor(((x - r) / width) * w)); i < Math.min(w, ((x + r) / width) * w); i++) {
-        const d = Math.hypot(((i + 0.5) / w) * width - x, ((j + 0.5) / h) * depth - z) / r;
-        if (d >= 1) continue;
-        const k = (1 - d * d) ** 2, at = (j * w + i) * 3;
-        sum[at] += c.r * k; sum[at + 1] += c.g * k; sum[at + 2] += c.b * k;
+// seen from above, so a street of lamps costs one texture read and not one light each. Lamps listed in a floor have a
+// map for each floor: they light that floor only, not the ones over and under it through the slabs.
+const LAMP_FLOORS = 64;
+const lampUniforms = {
+  uLamps: { value: null }, uLampArea: { value: new THREE.Vector2(1, 1) }, uLampOn: { value: 0 },
+  uFloorLamps: { value: null }, uLampFloors: { value: new Float32Array(LAMP_FLOORS) }, uLampCount: { value: 0 },
+};
+/** One map for each list of lamps, as half floats: [data, width, height]. cell: metres for each point of it. */
+function lampMaps(lists, { width, depth }, cell) {
+  const some = lists.some((l) => l.length);
+  const w = some ? Math.max(1, Math.ceil(width / cell)) : 1, h = some ? Math.max(1, Math.ceil(depth / cell)) : 1;
+  const data = new Uint16Array(w * h * 4 * lists.length), one = THREE.DataUtils.toHalfFloat(1), c = new THREE.Color();
+  lists.forEach((lamps, n) => {
+    const sum = new Float32Array(w * h * 3);
+    for (const o of lamps) {
+      const r = o.glow, x = o.position[0] + width / 2, z = o.position[2] + depth / 2;
+      c.set(o.color ?? '#ffd6a0');
+      for (let j = Math.max(0, Math.floor(((z - r) / depth) * h)); j < Math.min(h, ((z + r) / depth) * h); j++) {
+        for (let i = Math.max(0, Math.floor(((x - r) / width) * w)); i < Math.min(w, ((x + r) / width) * w); i++) {
+          const d = Math.hypot(((i + 0.5) / w) * width - x, ((j + 0.5) / h) * depth - z) / r;
+          if (d >= 1) continue;
+          const k = (1 - d * d) ** 2, at = (j * w + i) * 3;
+          sum[at] += c.r * k; sum[at + 1] += c.g * k; sum[at + 2] += c.b * k;
+        }
       }
     }
-  }
-  const data = new Uint16Array(w * h * 4), one = THREE.DataUtils.toHalfFloat(1);
-  for (let i = 0; i < w * h; i++) {
-    for (let k = 0; k < 3; k++) data[i * 4 + k] = THREE.DataUtils.toHalfFloat(sum[i * 3 + k]);
-    data[i * 4 + 3] = one;
-  }
-  const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
-  t.minFilter = t.magFilter = THREE.LinearFilter;
-  t.needsUpdate = true;
-  lampUniforms.uLamps.value = t;
+    for (let i = 0, to = n * w * h * 4; i < w * h; i++, to += 4) {
+      for (let k = 0; k < 3; k++) data[to + k] = THREE.DataUtils.toHalfFloat(sum[i * 3 + k]);
+      data[to + 3] = one;
+    }
+  });
+  return [data, w, h];
+}
+function paintLamps(level) {
+  lampUniforms.uLamps.value?.dispose();
+  lampUniforms.uFloorLamps.value?.dispose();
+  const lamps = level.light === 'night' ? (level.objects ?? []).filter((o) => o.shape && o.glow > 0) : [];
+  const { width, depth } = level.bounds, cell = Math.max(0.25, Math.max(width, depth) / 2048);
+  const smooth = (t) => { t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+  const inside = (o) => !!o.floor && state.floors.length <= LAMP_FLOORS; // more floors than that: all lamps light as those outside do
+  lampUniforms.uLamps.value = smooth(new THREE.DataTexture(...lampMaps([lamps.filter((o) => !inside(o))], level.bounds, cell), THREE.RGBAFormat, THREE.HalfFloatType));
   lampUniforms.uLampArea.value.set(width, depth);
+  // Where each floor starts, and last where the top one ends: what is at or above the n-th of these is lit by the n-th map.
+  const heights = lamps.some(inside) ? state.floors : [];
+  lampUniforms.uLampCount.value = heights.length;
+  lampUniforms.uLampFloors.value.set(heights);
+  const maps = heights.length ? new THREE.DataArrayTexture(...lampMaps(heights.map((_, n) => lamps.filter((o) => o.floor === n + 1)),
+    level.bounds, Math.max(cell, Math.sqrt(width * depth * heights.length) / 2048)), heights.length) : null;
+  lampUniforms.uFloorLamps.value = maps && smooth(Object.assign(maps, { format: THREE.RGBAFormat, type: THREE.HalfFloatType }));
 }
 function setLight(night) {
   for (const l of csm.lights) { l.intensity = night ? 0.35 : 3.3; l.color.set(night ? '#8fa8ff' : '#ffffff'); }
   scene.environmentIntensity = night ? 0.16 : 0.95;
   lampUniforms.uLampOn.value = night ? 1.4 : 0;
 }
+// The floor in focus: the floors above it are not drawn, and what reaches higher is cut at its ceiling.
+const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0), CUTS = [cut];
+// Land with heights is cut a little lower: where it is as high as the ceiling it lies over that floor, as a flat ground at 0 does.
+const landCut = cut.clone(), LAND_CUTS = [landCut];
+/** The height of that cut. The centimetre spares the tops of walls that end exactly there. */
+const cutAt = () => (state.focus ? state.floors[state.focus] + 0.01 : Infinity);
+const onFloors = (node) => !state.focus || (node.userData.floor ?? 1) <= state.focus;
 function lit(material) {
+  Object.assign(material, { clippingPlanes: CUTS, clipShadows: true });
   csm.setupMaterial(material);
   const hook = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {
@@ -126,23 +159,52 @@ function lit(material) {
       .replace('#include <common>', `#include <common>
         varying vec3 vLampAt;
         uniform sampler2D uLamps;
+        uniform highp sampler2DArray uFloorLamps;
+        uniform float uLampFloors[${LAMP_FLOORS}];
+        uniform int uLampCount;
         uniform vec2 uLampArea;
         uniform float uLampOn;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         if (uLampOn > 0.0) {
           vec2 q = vLampAt.xz / uLampArea + 0.5;
-          if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0)
+          if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
             reflectedLight.indirectDiffuse += diffuseColor.rgb * texture2D(uLamps, q).rgb * uLampOn * exp(-max(vLampAt.y - 4.0, 0.0) / 6.0);
+            int lampFloor = 0;
+            for (int i = 0; i < uLampCount; i++) if (vLampAt.y >= uLampFloors[i] - 0.01) lampFloor = i + 1;
+            if (lampFloor > 0) reflectedLight.indirectDiffuse += diffuseColor.rgb * texture(uFloorLamps, vec3(q, float(lampFloor - 1))).rgb * uLampOn;
+          }
         }`);
   };
   return material;
 }
 function solid(color) { return lit(new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0 })); }
+const uncut = (material) => Object.assign(material, { clippingPlanes: null, clipShadows: false });
+// Where a shape is cut, its inside is closed with one flat dark color, as in a plan: what is cut is counted in the
+// stencil (backs up, fronts down), and the lid is drawn where a back is left over.
+const COUNTS = [[THREE.BackSide, THREE.IncrementWrapStencilOp], [THREE.FrontSide, THREE.DecrementWrapStencilOp]].map(([side, op]) => {
+  return new THREE.MeshBasicMaterial({
+    side, clippingPlanes: CUTS, depthTest: false, depthWrite: false, colorWrite: false,
+    stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op,
+  });
+});
+const lid = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+  color: '#2b3036', toneMapped: false, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc,
+  stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
+}));
+lid.renderOrder = 2;
+lid.visible = false;
+// The edge of the floor in focus, so that one with nothing on it yet is seen too.
+const brim = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), new THREE.LineBasicMaterial({ color: 0x2b5d7d }));
+brim.visible = false;
+scene.add(lid, brim);
 
 // ---- ground, with the metre grid drawn in its own shader so nothing flickers against it -------------------
 const gridUniforms = { uStep: { value: 1 } };
-function groundMaterial(color) {
-  const m = solid(color);
+const asLand = (material) => Object.assign(material, { clippingPlanes: LAND_CUTS });
+/** hills: a ground with heights is cut at the ceiling like the rest, so that it never covers the floor in focus. */
+function groundMaterial(color, painted, hills) {
+  const m = hills ? asLand(solid(color)) : uncut(solid(color));
+  m.vertexColors = painted;
   const csmHook = m.onBeforeCompile;
   m.onBeforeCompile = (shader) => {
     csmHook(shader);
@@ -186,6 +248,19 @@ function loadAsset(entry) {
     assetCache.set(entry.glb, p);
   }
   return assetCache.get(entry.glb);
+}
+
+// An asset with a "color": copies of its materials in that color, textures kept, shared by every object that asks for it.
+const tints = new Map();
+function tinted(material, color) {
+  const key = `${material.uuid} ${color}`;
+  if (!tints.has(key)) {
+    const m = material.clone();
+    m.color?.set(color);
+    shared.add(lit(m));
+    tints.set(key, m);
+  }
+  return tints.get(key);
 }
 
 function textSprite(text, height) {
@@ -233,12 +308,14 @@ function release(root) {
 }
 function clear(group) { for (const c of [...group.children]) { group.remove(c); release(c); } }
 
+const assetSize = (o) => (Object.hasOwn(state.catalogue, o.asset ?? '') ? state.catalogue[o.asset].size : undefined);
 function place(o, token) {
   const g = new THREE.Group();
   g.position.fromArray(o.position);
   const r = Array.isArray(o.rotation) ? o.rotation : [0, o.rotation ?? 0, 0];
   g.rotation.set(...r.map(THREE.MathUtils.degToRad), 'YXZ');
   g.userData.object = o;
+  g.userData.floor = o.floor ?? floorOf(state.floors, baseOf(o)); // the floor it is listed in; by its height when in none
   if (o.shape) {
     const m = new THREE.Mesh(buildShape(o), unseen); // for pointing and measuring; drawShapes draws it
     m.visible = false;
@@ -254,6 +331,7 @@ function place(o, token) {
     clear(g);
     g.add(content());
     fitClip();
+    showFloors();
     if (state.selected === o.id) select(o.id);
     marks.refresh();
     redrawAll();
@@ -261,6 +339,11 @@ function place(o, token) {
   state.pending++;
   loadAsset(entry).then((a) => swap(() => {
     const copy = a.scene.clone(true), holder = new THREE.Group();
+    if (o.color) {
+      copy.traverse((n) => {
+        if (n.isMesh) n.material = Array.isArray(n.material) ? n.material.map((m) => tinted(m, o.color)) : tinted(n.material, o.color);
+      });
+    }
     // Middle of the footprint and lowest point go to the object's position.
     const c = a.box.getCenter(new THREE.Vector3());
     copy.position.sub(new THREE.Vector3(c.x, a.box.min.y, c.z));
@@ -279,6 +362,7 @@ function place(o, token) {
 function fitClip() {
   world.updateMatrixWorld(true);
   state.clipBox = state.box.clone();
+  if (state.ground) state.clipBox.union(meshBox(state.ground));
   for (const n of state.objects.values()) state.clipBox.union(meshBox(n));
 }
 function meshBox(node) {
@@ -289,10 +373,10 @@ function meshBox(node) {
 
 // All shapes are drawn as one mesh per kind of surface: thousands of them cost a handful of draws.
 const unseen = new THREE.MeshBasicMaterial();
-shared.add(unseen);
+for (const m of [unseen, ...COUNTS]) shared.add(m);
 const GLASS = { dark: '#232c36', cool: '#b9dcff', warm: '#ffc477' };
-function merged(parts, material, shadows) {
-  if (!parts.length) return;
+function merged(parts, material, shadows, floor) {
+  if (!parts.length) return null;
   const total = parts.reduce((n, p) => n + (p.geometry.index ?? p.geometry.attributes.position).count, 0);
   const P = new Float32Array(total * 3), N = new Float32Array(total * 3), C = new Float32Array(total * 3);
   const v = new THREE.Vector3(), turn = new THREE.Matrix3(), c = new THREE.Color();
@@ -315,14 +399,20 @@ function merged(parts, material, shadows) {
   const m = new THREE.Mesh(g, material);
   m.castShadow = shadows;
   m.receiveShadow = !material.isMeshBasicMaterial;
+  m.userData.floor = floor;
   world.add(m);
+  return m;
 }
 function drawShapes(level) {
-  const plain = [], bright = [], panes = [], night = level.light === 'night';
+  const floors = new Map(), night = level.light === 'night';
   world.updateMatrixWorld(true);
   for (const node of state.objects.values()) {
     const o = node.userData.object, matrix = node.matrixWorld;
     if (!o.shape) continue;
+    const { floor } = node.userData;
+    if (!floors.has(floor)) floors.set(floor, { plain: [], bright: [], panes: [], tall: [] });
+    const { plain, bright, panes, tall } = floors.get(floor);
+    if (floor && meshBox(node).max.y > state.floors[floor] + 0.01) tall.push({ geometry: node.children[0].geometry, color: '#000000', matrix });
     const to = Object.hasOwn(o, 'glow') ? bright : plain, color = o.color ?? '#c9c4b8';
     if (o.shape === 'strip') for (const p of stripPieces({ ...o, color })) to.push({ ...p, matrix });
     else to.push({ geometry: node.children[0].geometry, color, matrix });
@@ -334,9 +424,17 @@ function drawShapes(level) {
     }
   }
   const surface = () => { const m = solid('#ffffff'); m.vertexColors = true; return m; };
-  merged(plain, surface(), true);
-  merged(panes, surface(), false);
-  merged(bright, new THREE.MeshBasicMaterial({ vertexColors: true }), false);
+  const body = surface(), glass = surface();
+  const glow = new THREE.MeshBasicMaterial({ vertexColors: true, clippingPlanes: CUTS });
+  for (const [floor, { plain, bright, panes, tall }] of floors) {
+    merged(plain, body, true, floor);
+    merged(panes, glass, false, floor);
+    merged(bright, glow, false, floor);
+    for (const count of COUNTS) {
+      const m = merged(tall, count, false, floor);
+      if (m) Object.assign(m, { renderOrder: 1 }).userData.count = true;
+    }
+  }
 }
 
 function show(level) {
@@ -344,14 +442,21 @@ function show(level) {
   clear(world);
   state.objects.clear();
   state.level = level;
-  state.box = levelBox(level.bounds);
-  const { width, depth, height } = level.bounds;
+  keepFocus(level);
+  state.box = levelBox(level.bounds, Math.min(0, state.floors?.[0] ?? 0));
+  const { width, depth, height } = level.bounds, color = level.ground?.color ?? '#9a9f8c', painted = !!level.ground?.paint;
   scene.background = new THREE.Color(level.sky?.color ?? '#bcd3e0');
-  const plane = () => new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(plane(), groundMaterial(level.ground?.color ?? '#9a9f8c'));
+  const { top, skirt, rim } = groundGeometry(level);
+  const ground = new THREE.Mesh(top, groundMaterial(painted ? '#ffffff' : color, painted, !!skirt));
   ground.receiveShadow = true;
-  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(plane()), new THREE.LineBasicMaterial({ color: 0x2b3238 }));
-  world.add(ground, edge);
+  ground.castShadow = !!skirt;
+  const edge = new THREE.LineSegments(rim, new THREE.LineBasicMaterial({ color: 0x2b3238, clippingPlanes: skirt ? LAND_CUTS : null }));
+  // Over a floor that lies under all of it, the ground is a lid: it goes with the floor its lowest point is on.
+  const sides = skirt ? [new THREE.Mesh(skirt, asLand(solid(color)))] : [];
+  const lowest = skirt ? level.ground.heights.reduce((low, row) => Math.min(low, ...row), Infinity) : 0;
+  for (const part of [ground, edge, ...sides]) part.userData.floor = floorOf(state.floors, lowest);
+  world.add(ground, edge, ...sides);
+  state.ground = skirt ? ground : null; // only one with heights is pointed at; a flat one is a plane
   for (const o of level.objects ?? []) {
     const node = place(o, token);
     state.objects.set(o.id, node);
@@ -363,19 +468,101 @@ function show(level) {
   listViewpoints(level);
   fitClip();
   controls.maxDistance = frame(state.box, Math.min(1, camera.aspect)).distance * 3;
-  $('size').textContent = `${fmt(width)} × ${fmt(depth)} m, ${fmt(height)} m high`;
-  select(state.selected);
+  const n = floorCount(), kept = state.objects.get(state.selected);
+  $('size').textContent = `${fmt(width)} × ${fmt(depth)} m, ${fmt(height)} m high${n ? `, ${n} floor${n > 1 ? 's' : ''}` : ''}`;
+  listFloors();
+  showFloors();
+  select(kept && onFloors(kept) ? state.selected : null);
   marks.refresh();
   redrawAll();
 }
 
 function resetView() {
   if (!state.box) return;
-  const f = frame(state.box, camera.aspect);
+  const k = state.focus;
+  const f = frame(k ? levelBox(state.level.bounds, state.floors[k - 1], state.floors[k]) : state.box, camera.aspect);
   camera.position.copy(f.position);
   controls.target.copy(f.target);
   controls.update();
   redraw();
+}
+
+// ---- floors ------------------------------------------------------------------------------------------------
+const floorCount = () => (state.floors ? state.floors.length - 1 : 0);
+/** The level was saved: the focus stays on the same floor, wherever that is now; all of them when it is gone. */
+function keepFocus(level) {
+  const was = state.focus ? state.floorIds[state.focus - 1] : null;
+  state.floors = floorHeights(level);
+  state.floorIds = floorIds(level);
+  if (state.focus) state.focus = (state.floorIds ?? []).indexOf(was) + 1;
+}
+function listFloors() {
+  const n = floorCount(), option = (value, textContent) => Object.assign(document.createElement('option'), { value, textContent });
+  $('floors').hidden = $('floor-help').hidden = !n;
+  $('floor').replaceChildren(option(0, 'All floors'), ...Array.from({ length: n }, (_, i) => option(n - i, `Floor ${n - i}`)));
+}
+/** Draws the floors up to the one in focus; whole: all of them. Nothing is rebuilt. */
+function showFloors(whole = false) {
+  const some = !whole && !!state.focus;
+  for (const c of world.children) c.visible = c.userData.count ? some && onFloors(c) : whole || onFloors(c);
+  lid.visible = brim.visible = some;
+  if (some) {
+    const { min, max } = state.clipBox;
+    lid.scale.set(max.x - min.x + 1, 1, max.z - min.z + 1);
+    brim.scale.set(state.level.bounds.width, 1, state.level.bounds.depth);
+    brim.position.y = state.floors[state.focus - 1];
+    lid.position.set((min.x + max.x) / 2, cutAt(), (min.z + max.z) / 2);
+  }
+  cut.constant = whole || !state.focus ? 1e9 : cutAt();
+  landCut.constant = cut.constant - 0.02;
+  if (whole) return;
+  renderer.localClippingEnabled = !!state.focus;
+  unseen.side = state.focus ? THREE.DoubleSide : THREE.FrontSide; // a ray that comes in through the cut meets the inside
+  $('floor').value = state.focus;
+  $('floor-up').disabled = !state.focus;
+  $('floor-down').disabled = state.focus === 1;
+}
+function focusOn(k) {
+  if (!state.level || k === state.focus || k < 0 || k > floorCount()) return;
+  state.focus = k;
+  if (k) { // the same look, at that floor
+    const lift = state.floors[k - 1] - controls.target.y;
+    camera.position.y += lift;
+    controls.target.y += lift;
+    controls.update();
+  }
+  showFloors();
+  const node = state.objects.get(state.selected);
+  if (node && !onFloors(node)) select(null);
+  floorPanel.render();
+  marks.floorChanged();
+  redrawAll();
+}
+/** Up from the top floor: all of them, as if the roof was put back. */
+function stepFloor(by) {
+  const n = floorCount();
+  if (!n) return;
+  const at = (state.focus || n + 1) + by;
+  if (at >= 1) focusOn(at > n ? 0 : at);
+}
+
+const OLD = 'Not saved: npm start was running before floors were changed this way. Stop it and start it again.';
+/** Saves a change to the floors of the level on the page. */
+async function changeFloors(change) {
+  const about = state.name;
+  if (state.old) throw new Error(OLD);
+  let r, said;
+  try {
+    r = await fetch(`/floors/${encodeURIComponent(about)}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...change, was: state.mark }),
+    });
+  } catch { throw new Error('Not saved: is npm start running?'); }
+  if (r.status === 405) throw new Error(OLD);
+  try { said = await r.json(); } catch { said = {}; }
+  if (about !== state.name) return said;
+  if (r.ok || r.status === 409) await load(about);
+  if (!r.ok) throw new Error(said.error ?? `Not saved: the server answered ${r.status}`);
+  return said;
 }
 
 function listViewpoints(level) {
@@ -404,12 +591,14 @@ function problem(title, errors = []) {
 /** Loads a level file. The camera moves only when this is another level than the one on screen. */
 async function load(name) {
   const token = ++state.load;
-  let source, catalogue;
+  let source, catalogue, undo, way;
   try {
     const get = (url) => fetch(url, { cache: 'no-store' });
     const [r, c] = await Promise.all([get(`/levels/${encodeURIComponent(name)}.json`), get('/assets/catalogue.json')]);
     if (!r.ok) throw new Error(r.status === 404 ? 'the file is not there' : `the server answered ${r.status}`);
     source = await r.text();
+    undo = r.headers.get('x-floors-undo');
+    way = r.headers.get('x-floors');
     catalogue = c.ok ? await c.json().catch(() => state.catalogue) : {};
   } catch (e) {
     if (token === state.load) problem(`levels/${name}.json could not be read: ${e.message}`);
@@ -426,8 +615,11 @@ async function load(name) {
   problem('');
   const other = state.name !== name;
   state.name = name;
-  if (other) state.selected = null;
+  if (other) { state.selected = null; state.focus = 0; }
+  state.mark = mark(source);
+  state.old = undo === null || way !== 'top';
   show(level);
+  floorPanel.shown(name, Number(undo) || 0);
   if (other) { resetView(); history.replaceState(null, '', `#${encodeURIComponent(name)}`); }
   $('level').value = name;
   marks.load(name);
@@ -467,35 +659,63 @@ function select(id) {
     $('info-id').textContent = o.id;
     $('info-what').textContent = o.asset ? `asset ${o.asset}` : o.shape;
     $('info-size').textContent = `${fmt(s.x)} × ${fmt(s.y)} × ${fmt(s.z)} m (width × height × depth)`;
-    $('info-pos').textContent = `x ${fmt(o.position[0])}, y ${fmt(o.position[1])}, z ${fmt(o.position[2])}`;
+    $('info-floor').textContent = floorsName(state.floors, floorsOf(state.floors, o, assetSize(o)));
+    $('info-floor').hidden = $('info-floor-name').hidden = !state.floors;
+    const up = o.floor ? ` (${fmt(o.position[1] - state.floors[o.floor - 1])} above its floor's start)` : '';
+    $('info-pos').textContent = `x ${fmt(o.position[0])}, y ${fmt(o.position[1])}${up}, z ${fmt(o.position[2])}`;
   }
   redrawAll();
 }
 
+/** Where a ray meets a ground with heights; null when it does not, or the ground is flat. */
+function onLand(r) {
+  if (!state.ground) return null;
+  const land = new THREE.Raycaster(r.origin, r.direction).intersectObject(state.ground, false).find((hit) => hit.point.y <= landCut.constant); // not what is cut away
+  return land ? land.point : null;
+}
 /** What is under the pointer. Only the ray when that is enough. */
 function aim(e, rayOnly = false) {
   const r = canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
   const out = { ray: ray.ray, object: null, point: null, up: false };
   if (rayOnly) return out;
-  for (const hit of ray.intersectObjects([...state.objects.values()], true)) {
+  for (const hit of ray.intersectObjects([...state.objects.values()].filter(onFloors), true)) {
+    if (hit.point.y > cutAt()) continue;
     let n = hit.object;
     while (n && !n.userData.object) n = n.parent;
     if (!n) continue;
     out.object = n.userData.object.id;
     out.point = hit.point.clone();
+    if (state.focus) out.point.y = Math.min(out.point.y, state.floors[state.focus] - 0.02); // the top of a wall is not the next floor
     out.up = !!hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y > 0.7;
     break;
+  }
+  const land = onLand(ray.ray);
+  if (land && (!out.point || land.distanceTo(ray.ray.origin) < out.point.distanceTo(ray.ray.origin))) {
+    Object.assign(out, { object: null, point: land, up: true, land: true }); // a hill hides what is behind it
   }
   return out;
 }
 const marks = createMarks({
-  scene, camera, controls, canvas, aim, changed: redrawAll,
+  scene, camera, controls, canvas, aim, onLand, changed: redrawAll,
+  land: (x, z) => (state.ground ? heightAt(state.level, x, z) : null),
   bounds: () => state.level.bounds, node: (id) => state.objects.get(id), boxOf: (n) => meshBox(n),
+  floor: () => state.focus, base: () => (state.focus ? state.floors[state.focus - 1] : 0),
+  range: (k) => (k <= floorCount() ? [state.floors[k - 1], state.floors[k]] : null),
+  floors: (note, o) => noteFloors(state.floors, state.floorIds, note, o, o && assetSize(o)), named: (span) => floorsName(state.floors, span),
+  heightOf: (note) => noteHeight(state.floors, state.floorIds, note), gone: (note) => floorGone(state.floorIds, note),
+  floorAt(y) {
+    const k = floorOf(state.floors, y);
+    return k && k <= floorCount() ? { id: state.floorIds[k - 1], start: state.floors[k - 1] } : null;
+  },
   ui: {
     layer: $('bubbles'), hint: $('hint'), problem: $('notes-problem'),
     buttons: { area: $('draw-area'), box: $('box-area'), note: $('add-note'), show: $('notes-toggle'), done: $('notes-done') },
   },
+});
+const floorPanel = createFloorPanel({
+  panel: $('floor-panel'), button: $('floors-edit'), level: () => state.level, focus: () => state.focus,
+  send: changeFloors, focusOn, sizeOf: assetSize,
 });
 $('info-note').addEventListener('click', () => marks.noteObject(state.selected));
 
@@ -519,9 +739,12 @@ canvas.addEventListener('pointerup', (e) => {
 $('level').addEventListener('change', (e) => { load(e.target.value); e.target.blur(); });
 $('viewpoint').addEventListener('change', (e) => { goTo(e.target.value); e.target.value = ''; e.target.blur(); });
 $('reset').addEventListener('click', resetView);
+$('floor').addEventListener('change', (e) => { focusOn(Number(e.target.value)); e.target.blur(); });
+for (const [id, by] of [['floor-up', 1], ['floor-down', -1]]) $(id).addEventListener('click', (e) => { stepFloor(by); e.target.blur(); });
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || ['SELECT', 'TEXTAREA', 'INPUT'].includes(e.target.tagName)) return;
   if (e.key.toLowerCase() === 'r') resetView();
+  if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); stepFloor(e.key === 'PageUp' ? 1 : -1); }
   if (e.key !== 'Escape') return;
   if (marks.tool) marks.cancel();
   else if (marks.bubbles.open !== null) marks.bubbles.shut();
@@ -541,7 +764,8 @@ window.addEventListener('resize', resize);
 
 // ---- the flat views ------------------------------------------------------------------------------------------
 const viewSky = new THREE.Color('#eef2f4');
-function renderFlat(flat, w, h, step) {
+function renderFlat(flat, w, h, step, whole) {
+  if (whole) showFloors(true);
   // One shadow map over the whole level, whatever the main camera sees.
   const l = csm.lights[0], cam = l.shadow.camera, r = state.clipBox.min.distanceTo(state.clipBox.max) / 2 + 1;
   Object.assign(cam, { left: -r, right: r, top: r, bottom: -r, near: 0, far: r * 2 });
@@ -561,6 +785,7 @@ function renderFlat(flat, w, h, step) {
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   for (const s of sprites) s.visible = true;
   setLight(state.level?.light === 'night');
+  if (whole) showFloors();
   scene.background = sky;
 }
 const views = createViews({
@@ -568,8 +793,9 @@ const views = createViews({
     top: { button: $('top-toggle'), panel: $('top-panel'), canvas: $('top-canvas') },
     side: { button: $('side-toggle'), panel: $('side-panel'), canvas: $('side-canvas'), select: $('side-from') },
   },
-  source: canvas, pixelRatio: () => renderer.getPixelRatio(), render: renderFlat,
-  boxes: () => ({ box: state.clipBox, bounds: state.box }), labels: () => marks.labels(), changed: redrawAll,
+  source: canvas, pixelRatio: () => renderer.getPixelRatio(), render: renderFlat, flat: () => !state.ground,
+  boxes: () => ({ box: state.clipBox, bounds: state.box }), labels: () => marks.labels(),
+  floors: () => ({ starts: state.floors, focus: state.focus }), changed: redrawAll,
 });
 
 function draw() {
@@ -634,4 +860,4 @@ listen();
 start();
 requestAnimationFrame(tick);
 // For the agent's own checks.
-window.__level = { THREE, scene, camera, controls, renderer, csm, state, load, resetView, goTo, select, redraw, views, marks };
+window.__level = { THREE, scene, camera, controls, renderer, csm, state, load, resetView, goTo, select, focusOn, redraw, views, marks };

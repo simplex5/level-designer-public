@@ -252,7 +252,7 @@ npm run notes -- wait <level> --for 10
 | `assets/catalogue.json` | The assets a level may use |
 | `docs/images/` | The pictures in this README |
 | `vendor/diorama/` | Diorama (MIT), an unmodified copy some of `src/` was adapted from |
-| `notes/` | The person's notes, made by `npm start` |
+| `notes/` | The person's notes, made by `npm start`, never committed |
 | `dist/`, `assets/cache/`, `node_modules/` | Made locally, never committed |
 
 ## 9. Rules

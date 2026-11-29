@@ -1,4 +1,5 @@
-// npm start: serves the page on 127.0.0.1 only, tells it when a level file is saved, saves its notes, and opens it.
+// npm start: serves the page on 127.0.0.1 only, tells it when a level file is saved, saves its notes and its
+// changes to floors, and opens it.
 import http from 'node:http';
 import { createReadStream, watch, existsSync, mkdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { BrokenNotes, changeNotes, levelNames, notesText } from './notes-file.mjs';
+import { Changed, changeLevel, undoLeft } from './level-file.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT ?? 4310);
@@ -31,27 +33,47 @@ function json(res, body, status = 200) {
 }
 const inside = (base, rel) => { const f = path.resolve(base, rel); return f.startsWith(base + path.sep) ? f : null; };
 
-// Saving a note is the only thing the page may change. A page of another site open in the same browser could send that
+// Notes and the floors of a level are the only things the page may change. A page of another site open in the same browser could send that
 // too, so it must come from this page (Origin) and be JSON, which another site cannot send without asking first.
 const MOST = 64 * 1024;
-async function saveNote(req, res, name) {
-  const refuse = (status, error, more) => json(res, JSON.stringify({ error, ...more }), status);
-  if (!HOSTS.some((h) => req.headers.origin === `http://${h}`)) { refuse(403, 'only this page can save notes'); return; }
-  if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) { refuse(415, 'a note must be JSON'); return; }
-  if (!levelNames(ROOT).includes(name)) { refuse(404, 'there is no such level'); return; }
+const refuser = (res) => (status, error, more) => json(res, JSON.stringify({ error, ...more }), status);
+/** What the page sent about a level; null when it was refused. */
+async function sent(req, res, name) {
+  const refuse = refuser(res);
+  if (!HOSTS.some((h) => req.headers.origin === `http://${h}`)) { refuse(403, 'only this page can save'); return null; }
+  if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) { refuse(415, 'it must be JSON'); return null; }
+  if (!levelNames(ROOT).includes(name)) { refuse(404, 'there is no such level'); return null; }
   const parts = [];
   let size = 0;
   for await (const part of req) {
     size += part.length;
     if (size > MOST) {
       res.setHeader('connection', 'close');
-      refuse(413, 'the note is too long');
-      return;
+      refuse(413, 'it is too long');
+      return null;
     }
     parts.push(part);
   }
-  let change;
-  try { change = JSON.parse(Buffer.concat(parts).toString()); } catch { refuse(400, 'the note is not JSON'); return; }
+  try {
+    const change = JSON.parse(Buffer.concat(parts).toString());
+    if (change !== null && typeof change === 'object') return change;
+  } catch { /* said below */ }
+  refuse(400, 'it is not a JSON block');
+  return null;
+}
+async function saveFloors(req, res, name) {
+  const change = await sent(req, res, name), refuse = refuser(res);
+  if (!change) return;
+  try {
+    json(res, JSON.stringify(await changeLevel(ROOT, name, change)));
+  } catch (e) {
+    if (e instanceof Changed) refuse(409, e.message);
+    else if (e.code) { console.error(e); refuse(500, `the level could not be saved: ${e.code}`); } else refuse(400, e.message);
+  }
+}
+async function saveNote(req, res, name) {
+  const change = await sent(req, res, name), refuse = refuser(res);
+  if (!change) return;
   try {
     json(res, JSON.stringify(await changeNotes(ROOT, name, change, 'user')));
   } catch (e) {
@@ -65,6 +87,7 @@ const server = http.createServer(async (req, res) => {
     if (!HOSTS.includes(req.headers.host)) { res.writeHead(403).end(); return; }
     const p = decodeURIComponent(new URL(req.url, PAGE).pathname);
     if (req.method === 'POST' && p.startsWith('/notes/')) { await saveNote(req, res, p.slice(7)); return; }
+    if (req.method === 'POST' && p.startsWith('/floors/')) { await saveFloors(req, res, p.slice(8)); return; }
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
     if (p === '/') file(res, path.join(ROOT, 'src', 'index.html'));
     else if (p === '/app.js') file(res, path.join(ROOT, 'dist', 'app.js'));
@@ -82,7 +105,12 @@ const server = http.createServer(async (req, res) => {
       // Whole file at once: a save can land in the middle of a stream.
       const f = inside(LEVELS, p.slice(8));
       const body = f ? await readFile(f).catch(() => null) : null;
-      if (body === null) missing(res); else json(res, body);
+      if (body === null) missing(res);
+      else { // how many changes to its floors the page can undo; and how floors are changed here, so that a page from another version sends nothing
+        res.setHeader('x-floors-undo', String(undoLeft(p.slice(8, -5), body.toString())));
+        res.setHeader('x-floors', 'top');
+        json(res, body);
+      }
     } else if (p === '/assets/catalogue.json' || (p.startsWith('/assets/') && p.endsWith('.glb'))) {
       file(res, inside(ASSETS, p.slice(8)));
     } else missing(res);

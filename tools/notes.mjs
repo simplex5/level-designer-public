@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readLevel } from '../src/level.js';
+import { readLevel, floorGone, floorHeights, floorIds, floorsName, floorsOf, noteFloors, noteHeight } from '../src/level.js';
 import { areaFacts, touches } from '../src/notes.js';
 import { changeNotes, levelNames, notesOf } from './notes-file.mjs';
 
@@ -23,20 +23,28 @@ const stop = (m, code = 1) => { console.error(m); process.exit(code); };
 const read = (f) => readFileSync(path.join(ROOT, f), 'utf8');
 const spot = ([x, y, z]) => `x ${fmt(x)}, y ${fmt(y)}, z ${fmt(z)}`;
 
-function about(note, level, catalogue) {
-  const objects = level?.objects ?? [];
+function describe(note, level, catalogue) {
+  const objects = level?.objects ?? [], floors = floorHeights(level), ids = floorIds(level);
+  const sizeOf = (p) => (Object.hasOwn(catalogue, p.asset ?? '') ? catalogue[p.asset].size : undefined);
+  const about = note.kind === 'object' ? objects.find((p) => p.id === note.object) : undefined;
+  const span = noteFloors(floors, ids, note, about, about && sizeOf(about));
+  const on = span ? `, ${floorsName(floors, span).replace('Floor', 'floor')}${floorGone(ids, note) ? ' (the floor it was written on is gone)' : ''}` : '';
+  const y = note.kind === 'object' ? 0 : noteHeight(floors, ids, note);
   if (note.kind === 'area') {
-    const a = areaFacts(note.points), inside = objects.filter((o) => touches(note.points, o, catalogue)).map((o) => o.id);
+    const a = areaFacts(note.points);
+    const reaches = (p) => { const f = floorsOf(floors, p, sizeOf(p)); return !f || (f[0] <= span[0] && span[0] <= f[1]); };
+    const inside = objects.filter((p) => reaches(p) && touches(note.points, p, catalogue)).map((p) => p.id);
     const more = inside.length > 60 ? ` and ${inside.length - 60} more` : '';
     return [
-      `area ${fmt(a.width)} x ${fmt(a.depth)} m (${fmt(a.square)} m2), x ${fmt(a.min[0])} to ${fmt(a.max[0])}, z ${fmt(a.min[1])} to ${fmt(a.max[1])}, y ${fmt(note.y)}`,
+      `area ${fmt(a.width)} x ${fmt(a.depth)} m (${fmt(a.square)} m2), x ${fmt(a.min[0])} to ${fmt(a.max[0])}, z ${fmt(a.min[1])} to ${fmt(a.max[1])}, y ${fmt(y)}${on}`,
       `objects in it: ${level ? (inside.slice(0, 60).join(', ') || 'none') + more : 'unknown, the level file has a problem (npm run check)'}`,
     ];
   }
-  if (note.kind === 'spot') return [`spot at ${spot(note.position)}`];
-  const o = objects.find((p) => p.id === note.object);
-  if (!o) return [`object "${note.object}", ${level ? 'no longer in the level' : 'the level file has a problem (npm run check)'}; noted at ${spot(note.position)}`];
-  return [`object "${note.object}"${o.label ? ` (${o.label})` : ''}, now at ${spot(o.position)}`];
+  if (note.kind === 'spot') return [`spot at ${spot([note.position[0], y, note.position[2]])}${on}`];
+  const o = about, all = o && floorsOf(floors, o, sizeOf(o));
+  const part = all && all[0] < all[1] && span[0] === span[1] ? ` (it reaches through ${floorsName(floors, all).replace('Floor', 'floor')})` : '';
+  if (!o) return [`object "${note.object}", ${level ? 'no longer in the level' : 'the level file has a problem (npm run check)'}; noted at ${spot(note.position)}${on}`];
+  return [`object "${note.object}"${o.label ? ` (${o.label})` : ''}, now at ${spot(o.position)}${on}${part}`];
 }
 function print(name, some) {
   let catalogue = {};
@@ -44,7 +52,7 @@ function print(name, some) {
   const { level } = readLevel(read(`levels/${name}.json`));
   console.log(`${name}: ${some.length} note${some.length === 1 ? '' : 's'}`);
   for (const n of some) {
-    const [first, ...rest] = about(n, level, catalogue);
+    const [first, ...rest] = describe(n, level, catalogue);
     console.log(`\n  ${n.number}${n.done ? ' (done)' : ''}: ${first}`);
     for (const l of rest) console.log(`     ${l}`);
     for (const c of n.comments) console.log(`     ${c.by}, ${c.at}: ${c.text.split('\n').join('\n       ')}`);

@@ -18,6 +18,15 @@ test('each kind of change, and the file reads back the same', () => {
   assert.equal(one.notes[0].comments[0].text, 'wider');
   assert.equal(one.notes[1].position[1], 2);
   assert.deepEqual(readNotes(format(one)), { notes: one, errors: [] });
+  const part = after({ do: 'add', mark: { kind: 'object', object: 'column-1', position: [1, 2, 3], floor: { id: 'b' } }, text: 'a' },
+    { do: 'add', mark: { kind: 'spot', position: [1, 2, 3], floor: { id: 'b', up: 0.20000001 } }, text: 'a' });
+  assert.deepEqual(part.notes.map((n) => n.floor), [{ id: 'b' }, { id: 'b', up: 0.2 }]);
+  assert.deepEqual(readNotes(format(part)), { notes: part, errors: [] });
+  assert.ok(!Object.hasOwn(one.notes[1], 'floor'));
+  for (const floor of ['b', {}, { id: 'b', up: 'x' }, { id: 'b', y: 1 }]) {
+    assert.throws(() => after({ do: 'add', mark: { kind: 'spot', position: [1, 2, 3], floor }, text: 'a' }), /"floor" must be/);
+  }
+  assert.throws(() => after({ do: 'add', mark: { kind: 'area', points: SQUARE }, text: 'a' }), /needs "y"/);
   assert.deepEqual(readNotes(format(EMPTY)).notes, EMPTY);
   const said = applyChange(one, { do: 'comment', number: 1, text: 'ok' }, { ...who, by: 'Helper' }).notes;
   assert.deepEqual(said.notes[0].comments.map((c) => c.by), ['user', 'Helper']);

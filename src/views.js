@@ -98,9 +98,10 @@ function rulers(g, look, l) {
 
 /**
  * panels: { top: {button, panel, canvas}, side: {button, panel, canvas, select} }
- * render(camera, w, h, step) draws the scene flat into the lower left w x h pixels of the main canvas.
+ * render(camera, w, h, step, whole) draws the scene flat into the lower left w x h pixels of the main canvas; whole: every
+ * floor, whichever is in focus. floors() -> { starts: heights or null, focus: the floor in focus, 0 for all }
  */
-export function createViews({ panels, source, pixelRatio, render, boxes, labels, changed }) {
+export function createViews({ panels, source, pixelRatio, render, flat, boxes, floors, labels, changed }) {
   const camera = new THREE.OrthographicCamera();
   const remember = (key, value) => { try { localStorage.setItem(`views.${key}`, value); } catch { /* private window */ } };
   const recall = (key) => { try { return localStorage.getItem(`views.${key}`); } catch { return null; } };
@@ -140,7 +141,7 @@ export function createViews({ panels, source, pixelRatio, render, boxes, labels,
     });
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    render(camera, w, h, tickStep(l.scale, 18));
+    render(camera, w, h, tickStep(l.scale, 18), look !== 'top');
 
     const cssW = PAD.left + w + PAD.right, g = canvas.getContext('2d');
     const { half, middle: label } = alongPlace(g, l);
@@ -152,10 +153,11 @@ export function createViews({ panels, source, pixelRatio, render, boxes, labels,
     const sw = Math.round(w * ratio), sh = Math.round(h * ratio);
     g.drawImage(source, 0, source.height - sh, sw, sh, Math.round(PAD.left * ratio), Math.round(PAD.top * ratio), sw, sh);
     g.scale(ratio, ratio);
-    if (look !== 'top') { // the ground is seen edge on: draw it
+    if (look !== 'top' && flat()) { // a flat ground is seen edge on: draw it
       g.fillStyle = '#3c464e';
       g.fillRect(PAD.left, Math.round(PAD.top + l.toY(0)) - 1, w, 2);
     }
+    if (look !== 'top') floorLines(g, l, w);
     if (look === 'top') { // the numbers of notes
       g.save();
       g.translate(PAD.left, PAD.top);
@@ -174,6 +176,31 @@ export function createViews({ panels, source, pixelRatio, render, boxes, labels,
       g.restore();
     }
     rulers(g, look, l);
+  }
+
+  /** Where each floor starts, in a side view. */
+  function floorLines(g, l, w) {
+    const { starts, focus } = floors();
+    if (!starts) return;
+    g.save();
+    g.translate(PAD.left, PAD.top);
+    g.font = BOLD;
+    g.textAlign = 'right';
+    g.textBaseline = 'middle';
+    starts.forEach((y, i) => {
+      const on = i + 1 === focus, at = Math.round(l.toY(y));
+      g.fillStyle = on ? '#2b5d7d' : '#66757f';
+      g.fillRect(0, at - (on ? 1 : 0), w, on ? 2 : 1);
+      if (i + 1 === starts.length) return; // the top line starts no floor
+      const end = l.toY(starts[i + 1]);
+      if (!on && at - end < 14) return; // no room to write
+      const text = `Floor ${i + 1}`, wide = g.measureText(text).width + 8, middle = (at + end) / 2;
+      g.fillStyle = on ? '#2b5d7d' : 'rgba(255,255,255,.85)';
+      g.fillRect(w - wide, middle - 7, wide, 14);
+      g.fillStyle = on ? '#fff' : '#1c2227';
+      g.fillText(text, w - 4, middle + 0.5);
+    });
+    g.restore();
   }
 
   return {

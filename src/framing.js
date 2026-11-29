@@ -7,10 +7,11 @@ export const VIEW = {
   fillX: 0.92, fillY: 0.86,
 };
 
-export function levelBox(bounds) {
+/** The whole level, or only from bottom to top (one floor). */
+export function levelBox(bounds, bottom = 0, top = bounds.height) {
   return new THREE.Box3(
-    new THREE.Vector3(-bounds.width / 2, 0, -bounds.depth / 2),
-    new THREE.Vector3(bounds.width / 2, bounds.height, bounds.depth / 2));
+    new THREE.Vector3(-bounds.width / 2, bottom, -bounds.depth / 2),
+    new THREE.Vector3(bounds.width / 2, top, bounds.depth / 2));
 }
 
 export function corners(box) {

@@ -19,7 +19,10 @@ const text = (most) => (v) => (typeof v === 'string' && v.trim() && v.length <= 
 const kind = (v) => (KINDS.includes(v) ? null : `must be one of: ${KINDS.join(', ')}`);
 const time = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? null : 'must be a time like "2030-01-31T12:00:00Z"');
 
-const MARK = { area: { points: outline, y: num }, object: { object: text(200), position: vec3 }, spot: { position: vec3 } };
+// The floor it was made on, by id, and how high above its start: both hold when floors are moved, added or taken out.
+const floor = (v) => (isObj(v) && !text(200)(v.id) && Object.keys(v).every((k) => k === 'id' || k === 'up') && (v.up === undefined || isNum(v.up))
+  ? null : 'must be a { } block with the "id" of a floor and, if it has one, a number "up"');
+const MARK = { area: { points: outline, y: num, floor }, object: { object: text(200), position: vec3, floor }, spot: { position: vec3, floor } };
 const COMMENT = { by: text(LIMIT.by), at: time, text: text(LIMIT.text) };
 
 /** Text of a notes file -> { notes, errors: [{line, message}] }. notes is null when there is any error. */
@@ -48,7 +51,7 @@ export function readNotes(source) {
     if (!isObj(n)) { at(path, `note in place ${i + 1} must be a { } block`); return; }
     const what = Number.isInteger(n.number) ? `note ${n.number}` : `note in place ${i + 1}`;
     const mark = typeof n.kind === 'string' && Object.hasOwn(MARK, n.kind) ? MARK[n.kind] : {};
-    fields(n, path, what, { number: whole, kind, ...mark, done: flag, comments: list }, ['done']);
+    fields(n, path, what, { number: whole, kind, ...mark, done: flag, comments: list }, ['done', 'floor']);
     if (seen.has(n.number)) at(`${path}.number`, `${what}: the number is already used`);
     seen.add(n.number);
     if (isNum(n.number) && isNum(data.next) && n.number >= data.next) at('next', `"next" must be above every note's number (${n.number})`);
@@ -65,6 +68,7 @@ export function readNotes(source) {
 
 const round = (v) => {
   if (Array.isArray(v)) return v.map(round);
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, round(x)]));
   return isNum(v) ? Math.round(v * 100) / 100 + 0 : v;
 };
 
@@ -89,7 +93,7 @@ export function applyChange(notes, change, { by, at }) {
     const spec = typeof change.mark.kind === 'string' && Object.hasOwn(MARK, change.mark.kind) ? MARK[change.mark.kind] : null;
     if (!spec) throw new Error(`"kind" ${kind(change.mark.kind)}`);
     const mark = { kind: change.mark.kind };
-    for (const key of Object.keys(spec)) mark[key] = round(change.mark[key]);
+    for (const key of Object.keys(spec)) if (change.mark[key] !== undefined) mark[key] = round(change.mark[key]);
     number = out.next++;
     out.notes.push({ number, ...mark, comments: [comment()] });
   } else {

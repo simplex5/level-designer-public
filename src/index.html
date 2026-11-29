@@ -17,6 +17,18 @@
   #tools button { font: inherit; padding: 4px 10px; border: 1px solid #b9c2c9; border-radius: 6px; background: #fff; cursor: pointer; }
   #tools button:hover { background: #eef2f4; }
   #tools button[aria-pressed="true"] { background: #2b5d7d; border-color: #2b5d7d; color: #fff; }
+  #floors-edit[aria-pressed="true"], #floor-panel .name[aria-pressed="true"] { background: #2b5d7d; color: #fff; }
+  #left > #floor-panel { position: relative; max-height: calc(100vh - 220px); overflow-y: auto; }
+  #floor-panel h2 { margin: 0 24px 6px 0; font-size: 14px; }
+  #floor-panel p { margin: 0 0 6px; max-width: 460px; }
+  #floor-panel .said { margin: 6px 0 0; color: #1f5f3a; }
+  #floor-panel [hidden] { display: none; }
+  #floor-panel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+  #floor-panel button { font: inherit; padding: 2px 8px; cursor: pointer; }
+  #floor-panel button:disabled { cursor: default; }
+  #floor-panel .shut { position: absolute; right: 6px; top: 4px; border: 0; background: none; font: 20px/1 system-ui, sans-serif; }
+  #floor-panel .many { color: #5b6670; }
+  #floor-panel .status { margin: 6px 0 0; max-width: 460px; color: #a3261b; overflow-wrap: anywhere; }
   #hint { background: #fff8dc; }
   #bar select, #bar button { font: inherit; padding: 3px 8px; }
   #size { font-weight: 600; }
@@ -72,6 +84,9 @@
 <div id="bar" class="panel">
   <label>Level <select id="level"></select></label>
   <span id="size"></span>
+  <span id="floors" hidden><label>Floor <select id="floor"></select></label>
+    <button id="floor-up" type="button" title="Key: Page Up">▲</button><button id="floor-down" type="button" title="Key: Page Down">▼</button></span>
+  <button id="floors-edit" type="button" aria-pressed="false" title="Add a floor on top, or take the top one out" hidden>Floors</button>
   <span id="grid"></span>
   <select id="viewpoint" hidden></select>
   <button id="reset" title="Key: R">Reset view</button>
@@ -84,6 +99,7 @@
   <button id="notes-toggle" type="button" aria-pressed="true" title="Show or hide all notes">Notes (0)</button>
   <button id="notes-done" type="button" hidden>Show done (0)</button>
 </div>
+<div id="floor-panel" class="panel" hidden></div>
 <div id="hint" class="panel" hidden></div>
 <div id="problem" class="panel" hidden></div>
 <div id="notes-problem" class="panel" hidden></div>
@@ -103,10 +119,11 @@
 <div id="info" class="panel" hidden>
   <h2 id="info-label"></h2>
   <dl><dt>id</dt><dd id="info-id"></dd><dt>what</dt><dd id="info-what"></dd>
-  <dt>size</dt><dd id="info-size"></dd><dt>position</dt><dd id="info-pos"></dd></dl>
+  <dt>size</dt><dd id="info-size"></dd><dt>position</dt><dd id="info-pos"></dd>
+  <dt id="info-floor-name">floor</dt><dd id="info-floor"></dd></dl>
   <button id="info-note" type="button">Add note</button>
 </div>
-<div id="help" class="panel">Left drag: turn · Right drag: move · Wheel: zoom · Click: point at an object · R: reset</div>
+<div id="help" class="panel">Left drag: turn · Right drag: move · Wheel: zoom · Click: point at an object · R: reset<span id="floor-help" hidden> · Page Up / Page Down: floor</span></div>
 <script src="/app.js"></script>
 </body>
 </html>
