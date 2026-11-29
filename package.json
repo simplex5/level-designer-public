@@ -1,6 +1,7 @@
 {
   "name": "level-designer",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",

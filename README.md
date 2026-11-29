@@ -204,3 +204,8 @@ npm run notes -- wait <level> --for 10
   `assets/catalogue.json` (with its size in metres and a source URL pinned to a revision) and in
   [CREDITS.md](CREDITS.md) before a level uses it.
 - Nothing in a level file names a game engine.
+
+## 10. Licence
+
+MIT, see [LICENSE](LICENSE). `vendor/diorama/` keeps its own MIT licence and author, and each asset keeps its own licence:
+both are listed in [CREDITS.md](CREDITS.md).
