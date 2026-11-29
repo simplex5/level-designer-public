@@ -4,8 +4,66 @@ A live three.js page that a person looks at while an AI agent edits a level. The
 shows the change in under a second and keeps the camera where it was. It is for communicating level ideas, for any
 engine. It does not export to or import from an engine.
 
-**This README is written for AI agents.** Follow the steps in order. Each one names the command and what success looks
-like. Run every command from the repository root.
+- **You want to use the page:** see [How to use the page](#how-to-use-the-page), just below.
+- **You are an AI agent setting it up:** start at [1. Requirements](#1-requirements).
+
+## How to use the page
+
+![The page with its buttons numbered 1 to 9](docs/images/page.png)
+
+| | What it does |
+|---|---|
+| 1 | **Level:** pick which level to look at |
+| 2 | **Reset view:** show the whole level again (key R) |
+| 3 | **Draw area:** circle a place and write a note on it |
+| 4 | **Box area:** drag a box over a place and write a note on it |
+| 5 | **Add note:** click an object or a spot and write a note on it |
+| 6 | **Notes:** show or hide all notes |
+| 7 | **Top view:** the level flat, from above, with rulers |
+| 8 | **Side view:** the level flat, from one side, with rulers |
+| 9 | **Moving around:** left drag turns, right drag moves, the wheel zooms |
+
+The pictures show the template levels with their real meshes. On a fresh copy some objects are labelled boxes until the
+assets are downloaded (section 4). The notes in them are examples.
+
+### Mark a place
+
+Press `Draw area`, then drag around the place. `Box area` works the same way with a box. Esc cancels.
+
+![Drawing around a place on the floor](docs/images/draw-area.png)
+
+When you let go, a bubble opens. Write your note and press Enter or `Send`.
+
+![Writing a note in the bubble of a new area](docs/images/write-note.png)
+
+### Talk with your agent
+
+Click a small bubble to open it. Your agent's answers appear there. Reply, or press `Done` when you are happy; `Show done`
+brings finished notes back.
+
+![A bubble with a note, an agent's answer and a reply being typed](docs/images/conversation.png)
+
+**A note is only saved. It does not wake your agent.** In your agent's chat, say "read my notes on room-10x10" (or the name
+of your level), or ask it to wait for notes. This works with any agent that can run a command.
+
+### Look at one object
+
+Click an object to see its name, id, size and position. `Add note` in that panel writes a note on it.
+
+![A column selected, with its size and position at the lower right](docs/images/object.png)
+
+### See it flat
+
+`Top view` and `Side view` show the level true to scale with its dimensions.
+
+![A street with the top view and the side view open](docs/images/flat-views.png)
+
+---
+
+# For AI agents
+
+**The rest of this README is written for AI agents.** Follow the steps in order. Each one names the command and what
+success looks like. Run every command from the repository root.
 
 ## 1. Requirements
 
@@ -192,6 +250,7 @@ npm run notes -- wait <level> --for 10
 | `tools/notes.mjs`, `tools/notes-file.mjs` | `npm run notes`, and saving a notes file |
 | `tools/convert.py`, `tools/mdl.py` | USD to GLB, run inside Blender |
 | `assets/catalogue.json` | The assets a level may use |
+| `docs/images/` | The pictures in this README |
 | `vendor/diorama/` | Diorama (MIT), an unmodified copy some of `src/` was adapted from |
 | `notes/` | The person's notes, made by `npm start` |
 | `dist/`, `assets/cache/`, `node_modules/` | Made locally, never committed |

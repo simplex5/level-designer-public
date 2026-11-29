@@ -13,6 +13,8 @@ Every third-party thing in this project. A level asset gets its row before it is
 
 ## Assets
 
+These also appear in the pictures in `docs/images/`.
+
 | Asset id | Pinned source URL | Author | Licence | Changes made |
 |---|---|---|---|---|
 | `urbanverse_street_light_de3212de` | https://huggingface.co/datasets/UCLA-VAIL/UrbanVerse-SimReady-Validated/blob/a6392e8a57f6aa193587ec0ded2c7926a1cd8dbf/urbanverse_street_light_de3212de/usd/urbanverse_street_light_de3212de.usd | granlimon (Sketchfab); converted by UCLA VAIL UrbanVerse | CC-BY-4.0 | Converted to GLB, textures at most 1024 px, colliders left out |
