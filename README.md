@@ -9,7 +9,7 @@ engine. It does not export to or import from an engine.
 
 ## How to use the page
 
-![The page with its buttons numbered 1 to 9](docs/images/page.png)
+![The page with its buttons numbered 1 to 10](docs/images/page.png)
 
 | | What it does |
 |---|---|
@@ -22,6 +22,7 @@ engine. It does not export to or import from an engine.
 | 7 | **Top view:** the level flat, from above, with rulers |
 | 8 | **Side view:** the level flat, from one side, with rulers |
 | 9 | **Moving around:** left drag turns, right drag moves, the wheel zooms |
+| 10 | **Floors:** add a floor on top, or take the top one out |
 
 The pictures show the template levels with their real meshes. On a fresh copy some objects are labelled boxes until the
 assets are downloaded (section 4). The notes in them are examples.
@@ -57,6 +58,37 @@ Click an object to see its name, id, size and position. `Add note` in that panel
 `Top view` and `Side view` show the level true to scale with its dimensions.
 
 ![A street with the top view and the side view open](docs/images/flat-views.png)
+
+### Build in several floors
+
+1. Press `Floors`. The panel says where the next floor will go: on top of the highest thing in the level. Press
+   `Add floor`.
+
+   ![The Floors panel of a level without floors, with the pointer on Add floor](docs/images/floors-add.png)
+
+2. Everything that was there is now Floor 1, and Floor 2 is empty and starts above it. Nothing is moved or cut, and there is
+   nothing to type. `Undo` takes the last change back, `Take out floor 2` removes the top floor with what is on it, and
+   `No floors` removes the floors and leaves everything where it is.
+
+   ![The Floors panel after Add floor: Floor 2 above Floor 1, and a line that says what was done](docs/images/floors-added.png)
+
+3. Ask your agent, in its chat, to build on it: for example "put a second storey on Floor 2 of room-10x10, with stairs up
+   to it". The picture shows such a level. It is an example: the template has one storey.
+
+   ![A room with a second storey, and the floor buttons numbered 1 to 3](docs/images/floors-all.png)
+
+   | | What it does |
+   |---|---|
+   | 1 | **Floor:** look at one floor, or at all of them |
+   | 2 | **▲ ▼:** one floor up or down (keys Page Up and Page Down) |
+   | 3 | **Floors:** open the panel again |
+
+4. Pick `Floor 1` to look inside: the floors above it are hidden, and what reaches through its ceiling is cut there. This is
+   only how it is shown; the level does not change. A note you write now is about that floor.
+
+   ![The same room with only Floor 1 shown](docs/images/floors-one.png)
+
+The page does not decide how floors connect: stairs drawn here are stand-ins, and the rest is settled in your game engine.
 
 ---
 
@@ -103,8 +135,8 @@ npm start
 - Check without a browser: `curl http://127.0.0.1:4310/levels` prints `["room-10x10","street-200x60","valley-2000x2000"]`.
 - `Port 4310 is in use` usually means the page is already running. For another port set `PORT` first
   (bash: `PORT=4311 npm start`; PowerShell: `$env:PORT=4311; npm start`).
-- It listens on 127.0.0.1 only, answers only that host name or `localhost`, and saves notes only from its own page. Do not
-  change that.
+- It listens on 127.0.0.1 only, answers only that host name or `localhost`, and saves notes and
+  floors only from its own page. Do not change that.
 - One level directly: `http://127.0.0.1:4310/#room-10x10`.
 
 Setup is complete here. Tell the person how to leave notes for you (section 7). On a fresh clone the three assets show as **boxes of the right size labelled `asset failed`**, because
