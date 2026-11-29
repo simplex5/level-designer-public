@@ -1,0 +1,35 @@
+{
+  "urbanverse_street_light_de3212de": {
+    "glb": "assets/cache/urbanverse_street_light_de3212de@a6392e8a/urbanverse_street_light_de3212de.glb",
+    "size": [
+      1.519,
+      3.5,
+      0.671
+    ],
+    "source": "https://huggingface.co/datasets/UCLA-VAIL/UrbanVerse-SimReady-Validated/blob/a6392e8a57f6aa193587ec0ded2c7926a1cd8dbf/urbanverse_street_light_de3212de/usd/urbanverse_street_light_de3212de.usd",
+    "author": "granlimon (Sketchfab); converted by UCLA VAIL UrbanVerse",
+    "licence": "CC-BY-4.0"
+  },
+  "interior_door": {
+    "glb": "assets/cache/interior_door@0573053f/interior_door.glb",
+    "size": [
+      1.771,
+      2.4,
+      0.838
+    ],
+    "source": "https://huggingface.co/datasets/ForgeCAD/simready-assets/blob/0573053fa2c9174ca2a4678a462ec4dfd3035d59/interior_door/simready_usd/interior_door.usda",
+    "author": "ForgeCAD",
+    "licence": "CC-BY-4.0"
+  },
+  "sm_rack_long_empty_a01_01": {
+    "glb": "assets/cache/sm_rack_long_empty_a01_01@653d91e1/sm_rack_long_empty_a01_01.glb",
+    "size": [
+      4.0,
+      3.01,
+      1.08
+    ],
+    "source": "https://huggingface.co/datasets/nvidia/simready-assets/blob/653d91e182011f357cf1644013cc94ddf194d349/rack_long_empty_a01/simready_usd/sm_rack_long_empty_a01_01.usd",
+    "author": "NVIDIA",
+    "licence": "CC-BY-4.0"
+  }
+}

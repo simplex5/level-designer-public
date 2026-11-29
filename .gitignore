@@ -1,0 +1,7 @@
+database/
+.work/
+node_modules/
+dist/
+assets/cache/
+.DS_Store
+__pycache__/

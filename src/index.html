@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Level Designer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #bcd3e0; font: 14px/1.45 system-ui, sans-serif; color: #1c2227; }
+  #stage { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
+  .panel { position: fixed; background: rgba(255,255,255,.92); border-radius: 8px; padding: 8px 12px; box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+  #bar { left: 12px; top: 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: calc(100vw - 160px); box-sizing: border-box; }
+  #bar select, #bar button { font: inherit; padding: 3px 8px; }
+  #size { font-weight: 600; }
+  #link:empty { display: none; }
+  #link { color: #a3261b; }
+  #problem { left: 12px; top: 68px; max-width: min(760px, calc(100vw - 52px)); background: #fff0ee; border-left: 4px solid #c0392b; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #info { right: 12px; bottom: 12px; min-width: 240px; max-width: calc(100vw - 48px); }
+  #info h2 { margin: 0 0 4px; font-size: 16px; }
+  #info dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+  #info dt { color: #5b6670; }
+  #info dd { margin: 0; user-select: text; overflow-wrap: anywhere; }
+  #views { position: fixed; right: 12px; top: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+  #views > * { pointer-events: auto; }
+  #views .panel { position: static; padding: 6px; }
+  #views canvas { display: block; }
+  #views button { font: inherit; min-width: 110px; padding: 6px 12px; border: 0; border-radius: 8px; background: rgba(255,255,255,.92); box-shadow: 0 1px 6px rgba(0,0,0,.25); cursor: pointer; }
+  #views button:hover { background: #fff; }
+  #views button[aria-pressed="true"] { background: #2b5d7d; color: #fff; }
+  #views label { display: block; padding: 2px 4px 0; }
+  #views select { font: inherit; }
+  #info { z-index: 1; }
+  #help { left: 12px; bottom: 12px; color: #3c464e; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="bar" class="panel">
+  <label>Level <select id="level"></select></label>
+  <span id="size"></span>
+  <span id="grid"></span>
+  <select id="viewpoint" hidden></select>
+  <button id="reset" title="Key: R">Reset view</button>
+  <span id="link"></span>
+</div>
+<div id="problem" class="panel" hidden></div>
+<div id="views">
+  <button id="top-toggle" aria-pressed="false">Top view</button>
+  <div id="top-panel" class="panel" hidden><canvas id="top-canvas"></canvas></div>
+  <button id="side-toggle" aria-pressed="false">Side view</button>
+  <div id="side-panel" class="panel" hidden>
+    <label>Seen from <select id="side-from">
+      <option value="front">the front</option><option value="right">the right</option>
+      <option value="back">the back</option><option value="left">the left</option>
+    </select></label>
+    <canvas id="side-canvas"></canvas>
+  </div>
+</div>
+<div id="info" class="panel" hidden>
+  <h2 id="info-label"></h2>
+  <dl><dt>id</dt><dd id="info-id"></dd><dt>what</dt><dd id="info-what"></dd>
+  <dt>size</dt><dd id="info-size"></dd><dt>position</dt><dd id="info-pos"></dd></dl>
+</div>
+<div id="help" class="panel">Left drag: turn · Right drag: move · Wheel: zoom · Click: point at an object · R: reset</div>
+<script src="/app.js"></script>
+</body>
+</html>
